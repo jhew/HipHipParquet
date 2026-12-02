@@ -590,7 +590,11 @@ public partial class MainWindow : Window
             var logger = App.Current.Services.GetService<ILogger<ParquetService>>()
                 ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<ParquetService>.Instance;
             using var parquetService = new ParquetService(logger);
-            var profile = await parquetService.GetFileProfileAsync(tempPath, cancellationToken: cancellationToken, progress: progress);
+            // DuckDB.NET's async calls complete synchronously; without Task.Run the whole
+            // profile runs on the UI thread, freezing the window until every column is done.
+            var profile = await Task.Run(
+                () => parquetService.GetFileProfileAsync(tempPath, cancellationToken: cancellationToken, progress: progress),
+                cancellationToken);
 
             profile.FilePath = source.FilePath ?? source.DisplayName;
             profile.FileName = queryState.HasActiveFilters
@@ -624,11 +628,14 @@ public partial class MainWindow : Window
             var logger = App.Current.Services.GetService<ILogger<ParquetService>>()
                 ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<ParquetService>.Instance;
             using var parquetService = new ParquetService(logger);
-            return await parquetService.GetGroupedStatisticsAsync(
-                tempPath,
-                selectedDimensions.ToList(),
-                cancellationToken: cancellationToken,
-                progress: progress);
+            var dimensions = selectedDimensions.ToList();
+            return await Task.Run(
+                () => parquetService.GetGroupedStatisticsAsync(
+                    tempPath,
+                    dimensions,
+                    cancellationToken: cancellationToken,
+                    progress: progress),
+                cancellationToken);
         }
         finally
         {
@@ -3880,6 +3887,20 @@ public partial class MainWindow : Window
         if (sender is not Button button || button.Tag is not string columnName)
             return;
 
+        if (_isTransposed)
+        {
+            // Columns are rows while transposed, so jump to the row instead.
+            var targetRow = TransposedDataGrid.Items.OfType<DataRowView>()
+                .FirstOrDefault(r => Equals(r[TransposedNameColumn], columnName));
+            if (targetRow == null)
+                return;
+            TransposedDataGrid.ScrollIntoView(targetRow);
+            TransposedDataGrid.SelectedCells.Clear();
+            TransposedDataGrid.SelectedCells.Add(new DataGridCellInfo(targetRow, TransposedDataGrid.Columns[0]));
+            StatusText.Text = $"Jumped to column {columnName}";
+            return;
+        }
+
         var targetColumn = DataGrid.Columns.FirstOrDefault(c => c.SortMemberPath == columnName);
         if (targetColumn == null)
             return;
@@ -3959,6 +3980,7 @@ public partial class MainWindow : Window
             }
             
             DataGrid.ItemsSource = _dataView;
+            OnGridViewReplacedForTranspose();
 
             RestoreFilterState();
             UpdateRowCount();
@@ -4212,7 +4234,12 @@ public partial class MainWindow : Window
     }
 
     private void OnGoToRowShortcut(object sender, ExecutedRoutedEventArgs e)
-        => ShowGoToRowPopup(DataGrid);
+    {
+        // Rows are columns while transposed; go-to-row works on the normal grid.
+        if (_isTransposed)
+            SetTransposed(false);
+        ShowGoToRowPopup(DataGrid);
+    }
 
     private void OnFocusSearchShortcut(object sender, ExecutedRoutedEventArgs e)
     {
