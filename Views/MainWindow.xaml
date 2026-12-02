@@ -30,6 +30,42 @@
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
 
         <!--
+          Selection drawn from the app's theme brushes. The Fluent default fills the selected
+          item with the Windows accent colour, which can be anything (magenta, red, yellow) and
+          leaves the item's secondary and muted text unreadable on top of it.
+        -->
+        <Style x:Key="ThemedListBoxItem" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="6,2"/>
+            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Chrome"
+                                Background="Transparent"
+                                BorderBrush="Transparent"
+                                BorderThickness="3,0,0,0"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource Brush.Subtle}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource Brush.InfoBg}"/>
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource Brush.Accent}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!--
           Column headers are templates over a ColumnHeaderViewModel, never live visuals.
           The grid virtualises header containers, and a UIElement can only have one visual
           parent, so a header built in code gets re-parented on recycle and leaves blank
@@ -441,6 +477,7 @@
                                          HorizontalContentAlignment="Stretch"
                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                          AutomationProperties.Name="Query Hub sources"
+                                         ItemContainerStyle="{StaticResource ThemedListBoxItem}"
                                          SelectionChanged="OnNotebookSourceSelectionChanged">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
@@ -612,6 +649,7 @@
                                          Margin="0,4,0,8"
                                          HorizontalContentAlignment="Stretch"
                                          AutomationProperties.Name="Query Hub history"
+                                         ItemContainerStyle="{StaticResource ThemedListBoxItem}"
                                          SelectionChanged="OnNotebookBlockSelectionChanged">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
