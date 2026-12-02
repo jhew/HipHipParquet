@@ -37,6 +37,19 @@ namespace HipHipParquet.Tests
             Assert.StartsWith("0x0AFF", (string)result.Rows[2][MainWindow.TransposedRecordColumn(0)]);
         }
 
+        [Theory]
+        [InlineData(0, MainWindow.MaxTransposedRecords)]
+        [InlineData(10, MainWindow.MaxTransposedRecords)]
+        [InlineData(2_000, 100)]
+        [InlineData(1_000_000, 1)]
+        public void RecordLimitKeepsCellCountWithinBudget(int columns, int expected)
+        {
+            var limit = MainWindow.TransposedRecordLimit(columns);
+
+            Assert.Equal(expected, limit);
+            Assert.True(columns == 0 || limit == 1 || (long)limit * columns <= MainWindow.MaxTransposedCells);
+        }
+
         [Fact]
         public void FollowsFilterAndSortAndCapsRecords()
         {

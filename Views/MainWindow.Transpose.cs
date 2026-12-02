@@ -22,6 +22,23 @@ public partial class MainWindow
     /// </summary>
     internal const int MaxTransposedRecords = 1000;
 
+    /// <summary>
+    /// Every value is copied into the transposed table on the UI thread, so the record limit
+    /// alone is not enough: 1,000 records of a 2,000-column file is two million strings. The
+    /// record count shrinks so records × columns stays within this budget.
+    /// </summary>
+    internal const int MaxTransposedCells = 200_000;
+
+    /// <summary>
+    /// How many records to transpose for a table with <paramref name="dataColumnCount"/> data
+    /// columns: at most <see cref="MaxTransposedRecords"/>, fewer for wide tables so the cell
+    /// count stays within <see cref="MaxTransposedCells"/>, and always at least one.
+    /// </summary>
+    internal static int TransposedRecordLimit(int dataColumnCount)
+        => Math.Clamp(MaxTransposedCells / Math.Max(1, dataColumnCount), 1, MaxTransposedRecords);
+
+    private static bool IsHiddenGridColumn(string columnName) => columnName is "__RowNumber" or "__SourceFile";
+
     private bool _isTransposed;
     private bool _transposeRefreshQueued;
     private DataView? _transposeWatchedView;
@@ -110,7 +127,9 @@ public partial class MainWindow
             .GroupBy(c => c.Name)
             .ToDictionary(g => g.Key, g => g.First().Type) ?? new Dictionary<string, string>();
 
-        var transposed = BuildTransposedTable(_dataView, MaxTransposedRecords, schemaTypes, out var recordLabels);
+        var dataColumnCount = _originalData.Columns.Cast<DataColumn>().Count(c => !IsHiddenGridColumn(c.ColumnName));
+        var recordLimit = TransposedRecordLimit(dataColumnCount);
+        var transposed = BuildTransposedTable(_dataView, recordLimit, schemaTypes, out var recordLabels);
 
         TransposedDataGrid.Columns.Add(new DataGridTextColumn
         {
@@ -146,9 +165,12 @@ public partial class MainWindow
 
         var shown = recordLabels.Count;
         var total = _dataView.Count;
+        var wideNote = recordLimit < MaxTransposedRecords
+            ? $" ({dataColumnCount:N0} columns, so fewer records fit)"
+            : string.Empty;
         TransposeStatusText.Text = total > shown
-            ? $"Transposed (read-only): showing the first {shown:N0} of {total:N0} records as columns. Filter or search to narrow the records."
-            : $"Transposed (read-only): {shown:N0} record{(shown == 1 ? "" : "s")} as columns, {transposed.Rows.Count:N0} columns as rows";
+            ? $"Transposed (read-only): showing the first {shown:N0} of {total:N0} records as columns{wideNote}. Filter or search to narrow the records."
+            :$"Transposed (read-only): {shown:N0} record{(shown == 1 ? "" : "s")} as columns, {transposed.Rows.Count:N0} columns as rows";
     }
 
     internal const string TransposedNameColumn = "__Column";
@@ -189,7 +211,7 @@ public partial class MainWindow
         result.BeginLoadData();
         foreach (DataColumn column in source.Columns)
         {
-            if (column.ColumnName is "__RowNumber" or "__SourceFile")
+            if (IsHiddenGridColumn(column.ColumnName))
                 continue;
 
             var values = new object[recordCount + 2];
