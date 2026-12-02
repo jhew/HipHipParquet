@@ -273,6 +273,10 @@
                                 <Ellipse Width="6" Height="6" Fill="{DynamicResource Brush.Accent}" VerticalAlignment="Top" Margin="0,4,8,0"/>
                                 <TextBlock Style="{StaticResource TipText}" Text="Press Ctrl+G or click the ▼ arrow on the # column header to jump directly to a specific row number."/>
                             </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                <Ellipse Width="6" Height="6" Fill="{DynamicResource Brush.Accent}" VerticalAlignment="Top" Margin="0,4,8,0"/>
+                                <TextBlock Style="{StaticResource TipText}" Text="Click ⇄ Transpose above the grid (or View → Transpose Data Grid) to show each column as a row and each record as a column. Filters and search still apply; click again to flip back."/>
+                            </StackPanel>
                         </StackPanel>
 
                         <TextBlock Text="COPYING DATA" Style="{StaticResource SectionHeader}"/>

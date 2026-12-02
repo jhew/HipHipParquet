@@ -3887,6 +3887,20 @@ public partial class MainWindow : Window
         if (sender is not Button button || button.Tag is not string columnName)
             return;
 
+        if (_isTransposed)
+        {
+            // Columns are rows while transposed, so jump to the row instead.
+            var targetRow = TransposedDataGrid.Items.OfType<DataRowView>()
+                .FirstOrDefault(r => Equals(r[TransposedNameColumn], columnName));
+            if (targetRow == null)
+                return;
+            TransposedDataGrid.ScrollIntoView(targetRow);
+            TransposedDataGrid.SelectedCells.Clear();
+            TransposedDataGrid.SelectedCells.Add(new DataGridCellInfo(targetRow, TransposedDataGrid.Columns[0]));
+            StatusText.Text = $"Jumped to column {columnName}";
+            return;
+        }
+
         var targetColumn = DataGrid.Columns.FirstOrDefault(c => c.SortMemberPath == columnName);
         if (targetColumn == null)
             return;
@@ -3966,6 +3980,7 @@ public partial class MainWindow : Window
             }
             
             DataGrid.ItemsSource = _dataView;
+            OnGridViewReplacedForTranspose();
 
             RestoreFilterState();
             UpdateRowCount();
@@ -4219,7 +4234,12 @@ public partial class MainWindow : Window
     }
 
     private void OnGoToRowShortcut(object sender, ExecutedRoutedEventArgs e)
-        => ShowGoToRowPopup(DataGrid);
+    {
+        // Rows are columns while transposed; go-to-row works on the normal grid.
+        if (_isTransposed)
+            SetTransposed(false);
+        ShowGoToRowPopup(DataGrid);
+    }
 
     private void OnFocusSearchShortcut(object sender, ExecutedRoutedEventArgs e)
     {
