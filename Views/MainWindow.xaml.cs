@@ -590,7 +590,11 @@ public partial class MainWindow : Window
             var logger = App.Current.Services.GetService<ILogger<ParquetService>>()
                 ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<ParquetService>.Instance;
             using var parquetService = new ParquetService(logger);
-            var profile = await parquetService.GetFileProfileAsync(tempPath, cancellationToken: cancellationToken, progress: progress);
+            // DuckDB.NET's async calls complete synchronously; without Task.Run the whole
+            // profile runs on the UI thread, freezing the window until every column is done.
+            var profile = await Task.Run(
+                () => parquetService.GetFileProfileAsync(tempPath, cancellationToken: cancellationToken, progress: progress),
+                cancellationToken);
 
             profile.FilePath = source.FilePath ?? source.DisplayName;
             profile.FileName = queryState.HasActiveFilters
@@ -624,11 +628,14 @@ public partial class MainWindow : Window
             var logger = App.Current.Services.GetService<ILogger<ParquetService>>()
                 ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<ParquetService>.Instance;
             using var parquetService = new ParquetService(logger);
-            return await parquetService.GetGroupedStatisticsAsync(
-                tempPath,
-                selectedDimensions.ToList(),
-                cancellationToken: cancellationToken,
-                progress: progress);
+            var dimensions = selectedDimensions.ToList();
+            return await Task.Run(
+                () => parquetService.GetGroupedStatisticsAsync(
+                    tempPath,
+                    dimensions,
+                    cancellationToken: cancellationToken,
+                    progress: progress),
+                cancellationToken);
         }
         finally
         {

@@ -260,11 +260,18 @@ public partial class QualityReviewViewModel : ObservableObject, IDisposable
         IsProfileStale = false;
         StatusMessage = "Analyzing file...";
 
+        // Progress<T> posts each report to the UI thread, so reports can arrive after profiling
+        // has returned. Without this gate a late "Profiling column N of N..." would overwrite
+        // the final status and leave the panel looking stuck.
+        var acceptProgress = true;
+
         try
         {
             // Report per-column progress: map 0..N columns to the 10-60 % range.
             var columnProgress = new Progress<(int Current, int Total)>(p =>
             {
+                if (!acceptProgress)
+                    return;
                 var progress = p.Total > 0
                     ? 10.0 + (double)p.Current / p.Total * 50.0
                     : 10.0;
@@ -275,6 +282,7 @@ public partial class QualityReviewViewModel : ObservableObject, IDisposable
 
             AnalysisProgress = 10;
             var profile = await BuildProfileAsync(cts.Token, columnProgress);
+            acceptProgress = false;
             AnalysisProgress = 60;
 
             if (profile.RowCount > 0)
@@ -345,6 +353,7 @@ public partial class QualityReviewViewModel : ObservableObject, IDisposable
         }
         finally
         {
+            acceptProgress = false;
             IsAnalyzing = false;
             CanCancel = false;
             TaskbarProgressVisible = false;
@@ -390,6 +399,7 @@ public partial class QualityReviewViewModel : ObservableObject, IDisposable
         TaskbarProgressValue = 0;
         TaskbarProgressVisible = true;
         StatusMessage = "Comparing files...";
+        var acceptProgress = true; // see AnalyzeAsync: drops reports that land after profiling
 
         try
         {
@@ -398,6 +408,8 @@ public partial class QualityReviewViewModel : ObservableObject, IDisposable
 
             var compareProgress = new Progress<(int Current, int Total)>(p =>
             {
+                if (!acceptProgress)
+                    return;
                 var progress = p.Total > 0
                     ? 10.0 + (double)p.Current / p.Total * 55.0
                     : 10.0;
@@ -408,7 +420,11 @@ public partial class QualityReviewViewModel : ObservableObject, IDisposable
 
             using var parquetService = new ParquetService(ParquetServiceLogger);
             AnalysisProgress = 10;
-            var compProfile = await parquetService.GetFileProfileAsync(compPath, cancellationToken: cts.Token, progress: compareProgress);
+            // DuckDB.NET's async calls complete synchronously, so run off the UI thread.
+            var compProfile = await Task.Run(
+                () => parquetService.GetFileProfileAsync(compPath, cancellationToken: cts.Token, progress: compareProgress),
+                cts.Token);
+            acceptProgress = false;
             AnalysisProgress = 70;
             TaskbarProgressValue = 0.7;
             StatusMessage = "Scoring comparison profile...";
@@ -455,6 +471,7 @@ public partial class QualityReviewViewModel : ObservableObject, IDisposable
         }
         finally
         {
+            acceptProgress = false;
             IsAnalyzing = false;
             CanCancel = false;
             TaskbarProgressVisible = false;
@@ -535,17 +552,21 @@ public partial class QualityReviewViewModel : ObservableObject, IDisposable
         AnalysisProgress = 0;
         TaskbarProgressValue = 0;
         TaskbarProgressVisible = true;
+        var acceptProgress = true; // see AnalyzeAsync: drops reports that land after profiling
 
         try
         {
             var groupProgress = new Progress<(int Current, int Total)>(p =>
             {
+                if (!acceptProgress)
+                    return;
                 AnalysisProgress = p.Total > 0 ? (double)p.Current / p.Total * 80.0 : 0;
                 TaskbarProgressValue = AnalysisProgress / 100.0;
                 StatusMessage = $"Processing group {p.Current} of {p.Total}...";
             });
 
             var grouped = await BuildGroupedStatisticsAsync(selectedDimensions, cts.Token, groupProgress);
+            acceptProgress = false;
 
             _allGroupedProfiles = grouped
                 .OrderByDescending(g => g.Value.RowCount)
@@ -582,6 +603,7 @@ public partial class QualityReviewViewModel : ObservableObject, IDisposable
         }
         finally
         {
+            acceptProgress = false;
             IsAnalyzing = false;
             CanCancel = false;
             TaskbarProgressVisible = false;
