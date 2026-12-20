@@ -217,6 +217,12 @@
                 <MenuItem x:Name="ToggleMarkdownHelperMenuItem" Header="Toggle _Markdown Helper" Click="OnToggleMarkdownHelperClick" IsCheckable="True" IsChecked="False"/>
                 <Separator/>
                 <MenuItem x:Name="TransposeMenuItem" Header="_Transpose Data Grid" Click="OnTransposeClick" IsCheckable="True" IsChecked="False"/>
+                <MenuItem x:Name="ShowValueMarkersMenuItem" Header="Show _Hidden Values (null, empty, spaces)" Click="OnShowValueMarkersClick" IsCheckable="True" IsChecked="True"
+                          ToolTip="Mark NULL, empty and whitespace-only cells, leading or trailing spaces, and lost leading zeros"/>
+                <MenuItem Header="_Go To Column or Row..." Click="OnGoToButtonClick" InputGestureText="Ctrl+G"/>
+                <MenuItem Header="_Columns..." Click="OnColumnsButtonClick"/>
+                <MenuItem Header="Hide _Empty and Single-Value Columns" Click="OnHideUninformativeColumnsClick"/>
+                <MenuItem Header="Show _All Columns" Click="OnShowAllColumnsClick"/>
                 <Separator/>
                 <MenuItem Header="_Theme">
                     <MenuItem x:Name="ThemeSystemMenuItem" Header="_Use System Setting" IsCheckable="True" Click="OnThemeSystemClick"/>
@@ -260,9 +266,11 @@
                         <TextBlock Style="{StaticResource MenuIconGlyph}" Text="&#xE8C8;"/>
                     </MenuItem.Icon>
                 </MenuItem>
+                <MenuItem Header="Copy _As..." Click="OnCopyAsMenuClick" InputGestureText="Ctrl+Shift+C"/>
                 <MenuItem Header="Copy as _CSV" Click="OnCopyAsCsvClick" InputGestureText="Ctrl+Alt+C"/>
-                <MenuItem Header="Copy as _TSV" Click="OnCopyAsTsvClick" InputGestureText="Ctrl+Shift+C"/>
+                <MenuItem Header="Copy as _TSV" Click="OnCopyAsTsvClick"/>
                 <MenuItem Header="Copy as _Markdown Table" Click="OnCopyAsMarkdownClick"/>
+                <MenuItem Header="Copy as SQL _IN List" Click="OnCopyAsSqlInListClick"/>
                 <Separator/>
                 <MenuItem Header="Clear All _Filters" Click="OnClearAllFiltersClick">
                     <MenuItem.Icon>
@@ -414,6 +422,7 @@
                 <!-- Data Grid -->
                 <Grid x:Name="DataGridContainer" Visibility="Collapsed" Grid.Row="0">
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -802,8 +811,29 @@
                         </DockPanel>
                     </Border>
 
-                    <!-- Grid toolbar: flips the grid between rows and the transposed view -->
+                    <!-- Grid toolbar: column visibility and navigation, and the transposed view -->
                     <DockPanel Grid.Row="2" Margin="12,8,12,0" LastChildFill="True">
+                        <Button x:Name="ColumnsButton"
+                                DockPanel.Dock="Left"
+                                Style="{StaticResource AppToolButton}"
+                                Content="☰ Columns"
+                                ToolTip="Show, hide and pin columns"
+                                AutomationProperties.Name="Show, hide and pin columns"
+                                Click="OnColumnsButtonClick"/>
+                        <Button x:Name="HideUninformativeColumnsButton"
+                                DockPanel.Dock="Left"
+                                Style="{StaticResource AppToolButton}"
+                                Content="⊘ Hide Empty"
+                                ToolTip="Hide every column that is empty or holds a single value in the loaded rows"
+                                AutomationProperties.Name="Hide empty and single-value columns"
+                                Click="OnHideUninformativeColumnsClick"/>
+                        <Button x:Name="GoToButton"
+                                DockPanel.Dock="Left"
+                                Style="{StaticResource AppToolButton}"
+                                Content="↪ Go To"
+                                ToolTip="Jump to a column by name, or to a row by number (Ctrl+G)"
+                                AutomationProperties.Name="Go to a column or row"
+                                Click="OnGoToButtonClick"/>
                         <Button x:Name="TransposeButton"
                                 DockPanel.Dock="Right"
                                 Style="{StaticResource AppToolButton}"
@@ -814,14 +844,22 @@
                                 Click="OnTransposeClick"/>
                         <TextBlock x:Name="TransposeStatusText"
                                    VerticalAlignment="Center"
+                                   Margin="4,0,0,0"
                                    FontSize="11"
                                    TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource Brush.TextSecondary}"/>
                     </DockPanel>
 
+                    <!-- Active filters as chips; ✕ removes one -->
+                    <WrapPanel x:Name="FilterChipsPanel"
+                               Grid.Row="3"
+                               Margin="12,6,12,0"
+                               Visibility="Collapsed"
+                               AutomationProperties.Name="Active filters"/>
+
                     <!-- Transposed view: read-only, one row per column and one column per record -->
                     <DataGrid x:Name="TransposedDataGrid"
-                              Grid.Row="3"
+                              Grid.Row="4"
                               Visibility="Collapsed"
                               AutoGenerateColumns="False"
                               HeadersVisibility="Column"
@@ -844,7 +882,7 @@
 
                     <!-- Data Grid -->
                     <DataGrid x:Name="DataGrid"
-                             Grid.Row="3"
+                             Grid.Row="4"
                              AutoGenerateColumns="False"
                              HeadersVisibility="All"
                              GridLinesVisibility="All"
@@ -893,6 +931,9 @@
                                         <TextBlock Style="{StaticResource MenuIconGlyph}" FontSize="12" Text="&#xE70F;"/>
                                     </MenuItem.Icon>
                                 </MenuItem>
+                                <MenuItem Header="Copy as SQL IN List" Click="OnCopyAsSqlInListClick"
+                                          ToolTip="The distinct selected values as IN ('a', 'b', 'c'), ready to paste into a WHERE clause"/>
+                                <MenuItem Header="Copy As..." Click="OnCopyAsMenuClick" InputGestureText="Ctrl+Shift+C"/>
                                 <Separator/>
                                 <MenuItem Header="Copy Row(s)" Click="OnContextCopyRowsClick">
                                     <MenuItem.Icon>
@@ -934,6 +975,9 @@
                                 <MenuItem x:Name="FilterToValueContextMenuItem" Header="Filter to This Value" Click="OnContextFilterToValueClick"/>
                                 <MenuItem x:Name="ExcludeValueContextMenuItem" Header="Exclude This Value" Click="OnContextExcludeValueClick"/>
                                 <MenuItem x:Name="ShowBlankValuesContextMenuItem" Header="Show Blank Values" Click="OnContextShowBlankValuesClick"/>
+                                <Separator/>
+                                <MenuItem x:Name="PinColumnContextMenuItem" Header="Pin Column" Click="OnContextPinColumnClick"/>
+                                <MenuItem x:Name="HideColumnContextMenuItem" Header="Hide Column" Click="OnContextHideColumnClick"/>
                                 <Separator/>
                                 <MenuItem x:Name="SetSelectedCellsToNullContextMenuItem" Header="Set Selected Cells to Null" Click="OnContextSetSelectedCellsToNullClick"/>
                                 <MenuItem x:Name="FillDownContextMenuItem" Header="Fill Down" Click="OnContextFillDownClick"/>
@@ -988,6 +1032,9 @@
                     </Border>
                     <TextBlock x:Name="StatusText" Text="Ready"/>
                     <TextBlock x:Name="RowCountText" Text="" Margin="12,0,0,0" Foreground="{DynamicResource Brush.TextSecondary}"/>
+                    <TextBlock x:Name="SelectionStatsText" Text="" Margin="16,0,0,0"
+                               Foreground="{DynamicResource Brush.TextPrimary}"
+                               Visibility="Collapsed"/>
                 </StackPanel>
             </StatusBarItem>
             <StatusBarItem HorizontalAlignment="Right">

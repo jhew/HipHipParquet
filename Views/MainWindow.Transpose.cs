@@ -70,6 +70,9 @@ public partial class MainWindow
             DataGrid.Visibility = Visibility.Visible;
             StatusText.Text = "Showing records as rows";
         }
+
+        // The selection stats describe the main grid's selection, which is hidden while transposed.
+        QueueSelectionStatsUpdate();
     }
 
     /// <summary>
@@ -127,9 +130,9 @@ public partial class MainWindow
             .GroupBy(c => c.Name)
             .ToDictionary(g => g.Key, g => g.First().Type) ?? new Dictionary<string, string>();
 
-        var dataColumnCount = _originalData.Columns.Cast<DataColumn>().Count(c => !IsHiddenGridColumn(c.ColumnName));
+        var dataColumnCount = _originalData.Columns.Cast<DataColumn>().Count(c => !IsHiddenGridColumn(c.ColumnName) && !_hiddenColumns.Contains(c.ColumnName));
         var recordLimit = TransposedRecordLimit(dataColumnCount);
-        var transposed = BuildTransposedTable(_dataView, recordLimit, schemaTypes, out var recordLabels);
+        var transposed = BuildTransposedTable(_dataView, recordLimit, schemaTypes, out var recordLabels, _hiddenColumns);
 
         TransposedDataGrid.Columns.Add(new DataGridTextColumn
         {
@@ -145,7 +148,8 @@ public partial class MainWindow
             Binding = new Binding($"[{TransposedTypeColumn}]"),
             Foreground = ThemeBrushes.TextSecondary,
             MinWidth = 70,
-            Width = DataGridLength.Auto
+            Width = DataGridLength.Auto,
+            Visibility = _transposedTypeColumnHidden ? Visibility.Collapsed : Visibility.Visible
         });
         TransposedDataGrid.FrozenColumnCount = 2;
 
@@ -188,7 +192,8 @@ public partial class MainWindow
         DataView view,
         int maxRecords,
         IReadOnlyDictionary<string, string> schemaTypes,
-        out List<string> recordLabels)
+        out List<string> recordLabels,
+        IReadOnlySet<string>? hiddenColumns = null)
     {
         var source = view.Table ?? throw new ArgumentException("The view has no table.", nameof(view));
         var hasRowNumber = source.Columns.Contains("__RowNumber");
@@ -211,7 +216,7 @@ public partial class MainWindow
         result.BeginLoadData();
         foreach (DataColumn column in source.Columns)
         {
-            if (IsHiddenGridColumn(column.ColumnName))
+            if (IsHiddenGridColumn(column.ColumnName) || hiddenColumns?.Contains(column.ColumnName) == true)
                 continue;
 
             var values = new object[recordCount + 2];

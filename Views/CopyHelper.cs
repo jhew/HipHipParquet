@@ -131,6 +131,103 @@ namespace HipHipParquet.Views
             return output.ToString();
         }
 
+        /// <summary>
+        /// The selected cells' distinct values as a SQL list, e.g. <c>IN ('a', 'b', 'c')</c>, in
+        /// grid order (row by row, left to right). Text, dates and other values are quoted with
+        /// single quotes doubled; numbers and booleans are written bare. NULLs are left out, since
+        /// <c>x IN (NULL)</c> never matches; <paramref name="nullCount"/> says how many there were.
+        /// Returns an empty string when there are no non-null values.
+        /// </summary>
+        public static string FormatCellsAsSqlInList(DataGrid grid, IEnumerable<DataGridCellInfo> selectedCells, out int nullCount, out int valueCount)
+        {
+            var cells = selectedCells?.ToList() ?? new List<DataGridCellInfo>();
+            var indexMap = new Dictionary<object, int>();
+            for (int i = 0; i < grid.Items.Count; i++)
+            {
+                var item = grid.Items[i];
+                if (!indexMap.ContainsKey(item))
+                    indexMap[item] = i;
+            }
+
+            var ordered = cells
+                .OrderBy(cell => indexMap.TryGetValue(cell.Item, out var idx) ? idx : int.MaxValue)
+                .ThenBy(cell => cell.Column.DisplayIndex)
+                .Select(GetCellRawValue);
+            return FormatSqlInList(ordered, out nullCount, out valueCount);
+        }
+
+        /// <summary>See <see cref="FormatCellsAsSqlInList"/>.</summary>
+        public static string FormatSqlInList(IEnumerable<object?> values, out int nullCount, out int valueCount)
+        {
+            nullCount = 0;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var literals = new List<string>();
+            foreach (var value in values)
+            {
+                if (value is null or DBNull)
+                {
+                    nullCount++;
+                    continue;
+                }
+
+                var literal = ToSqlLiteral(value);
+                if (seen.Add(literal))
+                    literals.Add(literal);
+            }
+
+            valueCount = literals.Count;
+            return literals.Count == 0 ? string.Empty : $"IN ({string.Join(", ", literals)})";
+        }
+
+        internal static string ToSqlLiteral(object value)
+        {
+            var invariant = System.Globalization.CultureInfo.InvariantCulture;
+            switch (value)
+            {
+                case bool b:
+                    return b ? "TRUE" : "FALSE";
+                case int or long or short or byte or sbyte or uint or ulong or ushort or decimal or System.Numerics.BigInteger:
+                    return Convert.ToString(value, invariant) ?? "NULL";
+                case double d when double.IsFinite(d):
+                    return d.ToString("R", invariant);
+                case float f when float.IsFinite(f):
+                    return f.ToString("R", invariant);
+                case DateTime { TimeOfDay.Ticks: 0 } date:
+                    return Quote(date.ToString("yyyy-MM-dd", invariant));
+                case DateTime dateTime:
+                    return Quote(dateTime.ToString(dateTime.Ticks % TimeSpan.TicksPerSecond == 0 ? "yyyy-MM-dd HH:mm:ss" : "yyyy-MM-dd HH:mm:ss.FFFFFFF", invariant));
+                case DateTimeOffset offset:
+                    return Quote(offset.ToString("yyyy-MM-dd HH:mm:ss.FFFFFFFzzz", invariant));
+                case DateOnly dateOnly:
+                    return Quote(dateOnly.ToString("yyyy-MM-dd", invariant));
+                case TimeSpan or TimeOnly:
+                    return Quote(Convert.ToString(value, invariant) ?? string.Empty);
+                case byte[] bytes:
+                    return "'" + string.Concat(bytes.Select(b => "\\x" + b.ToString("X2"))) + "'::BLOB";
+                default:
+                    return Quote(Convert.ToString(value, invariant) ?? string.Empty);
+            }
+
+            static string Quote(string text) => "'" + text.Replace("'", "''") + "'";
+        }
+
+        /// <summary>The value behind a selected cell, before any display formatting; null when the cell isn't bound to a data column.</summary>
+        public static object? GetCellRawValue(DataGridCellInfo cell)
+        {
+            if (cell.Item is not DataRowView rowView)
+                return null;
+
+            string? columnName = null;
+            if (cell.Column is DataGridBoundColumn { Binding: System.Windows.Data.Binding binding })
+                columnName = binding.Path.Path.Trim('[', ']');
+            else if (!string.IsNullOrEmpty(cell.Column?.SortMemberPath))
+                columnName = cell.Column.SortMemberPath;
+
+            return columnName != null && rowView.Row.Table.Columns.Contains(columnName)
+                ? rowView[columnName]
+                : null;
+        }
+
         private static string EscapeMarkdownCell(string value)
         {
             return value
