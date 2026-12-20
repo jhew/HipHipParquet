@@ -157,6 +157,7 @@ public partial class MainWindow : Window
         UpdateNotebookUiState();
         InitializeThemeMenu();
         InitializeZoom();
+        InitializeAnalystTools();
     }
 
     // ── Theme ─────────────────────────────────────────────────────────────
@@ -1652,7 +1653,7 @@ public partial class MainWindow : Window
             || Path.GetFileName(path).EndsWith(".snappy.parquet", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool IsMarkdownPath(string path)
+    internal static bool IsMarkdownPath(string path)
     {
         var ext = Path.GetExtension(path);
         return MarkdownExtensions.Contains(ext);
@@ -2008,7 +2009,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            var selectedCells = _savedSelectedCells ?? DataGrid.SelectedCells.ToList();
+            var selectedCells = GetSelectedCellsInVisibleColumns();
             if (selectedCells.Count == 0)
             {
                 StatusText.Text = "No cells selected to copy";
@@ -2035,7 +2036,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            var selectedCells = _savedSelectedCells ?? DataGrid.SelectedCells.ToList();
+            var selectedCells = GetSelectedCellsInVisibleColumns();
             if (selectedCells.Count == 0)
             {
                 StatusText.Text = "No cells selected to copy";
@@ -2512,7 +2513,7 @@ public partial class MainWindow : Window
         if (selectedRows.Count > 0)
             return selectedRows;
 
-        return (_savedSelectedCells ?? DataGrid.SelectedCells.ToList())
+        return GetSelectedCellsInVisibleColumns()
             .Select(cell => cell.Item)
             .OfType<DataRowView>()
             .Distinct()
@@ -2823,6 +2824,8 @@ public partial class MainWindow : Window
             ShowBlankValuesContextMenuItem.Header = "Show Blank Values";
         }
 
+        UpdateColumnLayoutContextMenuItems(currentCellAvailable ? currentCellContext.ColumnName : null);
+
         SetSelectedCellsToNullContextMenuItem.IsEnabled = canEdit && selectedCells.Count > 0;
         FillDownContextMenuItem.IsEnabled = canEdit && selectedCells.Count > 1;
         TrimWhitespaceContextMenuItem.IsEnabled = canEdit && selectedCells.Count > 0;
@@ -2874,7 +2877,7 @@ public partial class MainWindow : Window
 
     private List<DataTableCellTarget> GetSelectedEditableCellTargets()
     {
-        var selectedCells = _savedSelectedCells ?? DataGrid.SelectedCells.ToList();
+        var selectedCells = GetSelectedCellsInVisibleColumns();
         var seen = new HashSet<(DataRow Row, string ColumnName)>(DataRowColumnNameComparer);
         var targets = new List<DataTableCellTarget>();
 
@@ -3208,7 +3211,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            var selectedCells = _savedSelectedCells ?? DataGrid.SelectedCells.ToList();
+            var selectedCells = GetSelectedCellsInVisibleColumns();
             if (selectedCells.Count == 0)
             {
                 StatusText.Text = "No cells selected to copy";
@@ -3247,16 +3250,11 @@ public partial class MainWindow : Window
                 var values = new List<string>();
                 foreach (var column in selectedColumns)
                 {
-                    if (column is DataGridBoundColumn boundColumn)
-                    {
-                        var binding = (boundColumn as DataGridTextColumn)?.Binding as System.Windows.Data.Binding;
-                        if (binding != null)
-                        {
-                            var columnName = binding.Path.Path.Trim('[', ']');
-                            var value = rowView[columnName];
-                            values.Add(value?.ToString() ?? "");
-                        }
-                    }
+                    // Data columns are DataGridScrollableTextColumn, not DataGridTextColumn, so
+                    // resolve the name the same way for both rather than casting to one of them.
+                    var columnName = GetBoundColumnName(column);
+                    if (!string.IsNullOrEmpty(columnName) && rowView.Row.Table.Columns.Contains(columnName))
+                        values.Add(DuckDbValueHelper.ToDisplayString(rowView[columnName], maxBytes: 0));
                 }
                 output.AppendLine(string.Join("\t", values));
             }
@@ -3326,8 +3324,9 @@ public partial class MainWindow : Window
         }
         else if (mods == (System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift) && e.Key == System.Windows.Input.Key.C)
         {
-            // copy with headers
-            CopySelectionToClipboard("\t", true);
+            // Copy as… menu: tab-separated with headers (the old Ctrl+Shift+C, first so Enter
+            // still does it), CSV, Markdown or a SQL IN list.
+            ShowCopyAsMenu();
             e.Handled = true;
         }
         else if (mods == (System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Alt) && e.Key == System.Windows.Input.Key.C)
@@ -3878,7 +3877,7 @@ public partial class MainWindow : Window
                 Tag = column.Name
             };
             jumpButton.Click += OnSchemaColumnJumpClick;
-            SchemaPanel.Children.Add(jumpButton);
+            SchemaPanel.Children.Add(CreateSchemaColumnRow(column.Name, jumpButton));
         }
     }
 
@@ -3887,28 +3886,7 @@ public partial class MainWindow : Window
         if (sender is not Button button || button.Tag is not string columnName)
             return;
 
-        if (_isTransposed)
-        {
-            // Columns are rows while transposed, so jump to the row instead.
-            var targetRow = TransposedDataGrid.Items.OfType<DataRowView>()
-                .FirstOrDefault(r => Equals(r[TransposedNameColumn], columnName));
-            if (targetRow == null)
-                return;
-            TransposedDataGrid.ScrollIntoView(targetRow);
-            TransposedDataGrid.SelectedCells.Clear();
-            TransposedDataGrid.SelectedCells.Add(new DataGridCellInfo(targetRow, TransposedDataGrid.Columns[0]));
-            StatusText.Text = $"Jumped to column {columnName}";
-            return;
-        }
-
-        var targetColumn = DataGrid.Columns.FirstOrDefault(c => c.SortMemberPath == columnName);
-        if (targetColumn == null)
-            return;
-
-        if (DataGrid.Items.Count > 0)
-            DataGrid.ScrollIntoView(DataGrid.Items[0], targetColumn);
-
-        StatusText.Text = $"Jumped to column {columnName}";
+        JumpToColumn(columnName);
     }
 
     private void OnCopySchemaClick(object sender, RoutedEventArgs e)
@@ -3982,6 +3960,7 @@ public partial class MainWindow : Window
             DataGrid.ItemsSource = _dataView;
             OnGridViewReplacedForTranspose();
 
+            ApplyColumnLayout();
             RestoreFilterState();
             UpdateRowCount();
             UpdateFilterBadge();
@@ -4168,40 +4147,17 @@ public partial class MainWindow : Window
 
         void DoGoToRow()
         {
-            if (!int.TryParse(rowInput.Text?.Trim(), out int targetRow) || targetRow < 1 || targetRow > totalRows)
-            {
-                errorText.Text = $"Enter a number between 1 and {totalRows:N0}";
-                errorText.Visibility = Visibility.Visible;
-                return;
-            }
+            if (!int.TryParse(rowInput.Text?.Trim(), out int targetRow))
+                targetRow = 0;
 
-            // Locate the row in the current (filtered/sorted) view by __RowNumber
-            int matchedIndex = -1;
-            for (int i = 0; i < _dataView.Count; i++)
+            if (!TryGoToRow(targetRow, out var error))
             {
-                if (_dataView[i]["__RowNumber"] is int rowNum && rowNum == targetRow)
-                {
-                    matchedIndex = i;
-                    break;
-                }
-            }
-
-            if (matchedIndex == -1)
-            {
-                errorText.Text = $"Row {targetRow:N0} is not visible in the current view.";
+                errorText.Text = error;
                 errorText.Visibility = Visibility.Visible;
                 return;
             }
 
             popup.IsOpen = false;
-
-            if (matchedIndex < DataGrid.Items.Count)
-            {
-                DataGrid.ScrollIntoView(DataGrid.Items[matchedIndex]);
-                DataGrid.SelectedIndex = matchedIndex;
-                DataGrid.Focus();
-                StatusText.Text = $"Jumped to row {targetRow:N0}";
-            }
         }
 
         goButton.Click += (s, _) => DoGoToRow();
@@ -4233,13 +4189,60 @@ public partial class MainWindow : Window
         popup.IsOpen = true;
     }
 
-    private void OnGoToRowShortcut(object sender, ExecutedRoutedEventArgs e)
+    /// <summary>
+    /// Scrolls to and selects the row whose # is <paramref name="targetRow"/> in the current
+    /// (filtered, sorted) view. Returns false with a message when it is out of range or filtered out.
+    /// </summary>
+    private bool TryGoToRow(int targetRow, out string error)
     {
+        error = string.Empty;
+        if (_originalData == null || _dataView == null)
+        {
+            error = "No data loaded";
+            return false;
+        }
+
+        var totalRows = _originalData.Rows.Count;
+        if (targetRow < 1 || targetRow > totalRows)
+        {
+            error = $"Enter a number between 1 and {totalRows:N0}";
+            return false;
+        }
+
+        // Locate the row in the current (filtered/sorted) view by __RowNumber
+        int matchedIndex = -1;
+        for (int i = 0; i < _dataView.Count; i++)
+        {
+            if (_dataView[i]["__RowNumber"] is int rowNum && rowNum == targetRow)
+            {
+                matchedIndex = i;
+                break;
+            }
+        }
+
+        if (matchedIndex == -1)
+        {
+            error = $"Row {targetRow:N0} is not visible in the current view.";
+            return false;
+        }
+
         // Rows are columns while transposed; go-to-row works on the normal grid.
         if (_isTransposed)
             SetTransposed(false);
-        ShowGoToRowPopup(DataGrid);
+
+        if (matchedIndex < DataGrid.Items.Count)
+        {
+            DataGrid.ScrollIntoView(DataGrid.Items[matchedIndex]);
+            DataGrid.SelectedIndex = matchedIndex;
+            DataGrid.Focus();
+            StatusText.Text = $"Jumped to row {targetRow:N0}";
+        }
+
+        return true;
     }
+
+    private void OnGoToRowShortcut(object sender, ExecutedRoutedEventArgs e)
+        => ShowGoToPopup();
 
     private void OnFocusSearchShortcut(object sender, ExecutedRoutedEventArgs e)
     {
@@ -4260,6 +4263,30 @@ public partial class MainWindow : Window
         return style;
     }
 
+    /// <summary>
+    /// Leading-zero detection results, keyed weakly by column so a replaced table's entries go
+    /// with it. Each entry records how many rows were sampled.
+    /// </summary>
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<DataColumn, System.Runtime.CompilerServices.StrongBox<(int Sampled, int? Digits)>> _expectedDigitsCache = new();
+
+    /// <summary>
+    /// The grid is rebuilt for theme switches, Load More and layout changes, not only new data.
+    /// Detection is reused until the column changes or the sampled row count does.
+    /// </summary>
+    private int? GetExpectedDigits(DataColumn column)
+    {
+        if (column.Table is not { } table)
+            return null;
+
+        var sampled = Math.Min(table.Rows.Count, CellValueMarkers.ExpectedDigitSampleSize);
+        if (_expectedDigitsCache.TryGetValue(column, out var cached) && cached.Value.Sampled == sampled)
+            return cached.Value.Digits;
+
+        var digits = CellValueMarkers.FindExpectedDigitCount(column.ColumnName, table.Rows.Cast<DataRow>().Select(row => row[column]));
+        _expectedDigitsCache.AddOrUpdate(column, new System.Runtime.CompilerServices.StrongBox<(int, int?)>((sampled, digits)));
+        return digits;
+    }
+
     private DataGridColumn CreateDataColumn(DataColumn column, ColumnInfo? columnInfo)
     {
         var columnName = column.ColumnName;
@@ -4268,9 +4295,8 @@ public partial class MainWindow : Window
 
         var isNumeric = IsNumericType(column.DataType);
         var isBlob = column.DataType == typeof(byte[]);
-        var displayBinding = new System.Windows.Data.Binding($"[{columnName}]") { TargetNullValue = string.Empty };
-        if (isBlob)
-            displayBinding.Converter = new HipHipParquet.Converters.BlobDisplayConverter();
+        // The raw value: CellValueText formats it, BLOBs as hex, and marks NULL, empty text and padding.
+        var displayBinding = new System.Windows.Data.Binding($"[{columnName}]") { Mode = System.Windows.Data.BindingMode.OneWay };
 
         var gridColumn = new DataGridScrollableTextColumn
         {
@@ -4288,7 +4314,8 @@ public partial class MainWindow : Window
             CanUserResize = true,
             SortMemberPath = columnName,
             // BLOBs are shown as hex; editing them as text would try to store a string in a byte[] column.
-            IsReadOnly = isBlob
+            IsReadOnly = isBlob,
+            ExpectedDigits = GetExpectedDigits(column)
         };
 
         if (isNumeric)
@@ -4569,6 +4596,9 @@ public partial class MainWindow : Window
 
         // Sort buttons
         mainPanel.Children.Add(CreateSortButtonsPanel(columnName, popup));
+
+        // Pin and hide
+        mainPanel.Children.Add(CreateColumnLayoutButtonsPanel(columnName, popup));
 
         // Header
         var header = new TextBlock
@@ -4928,45 +4958,11 @@ public partial class MainWindow : Window
         {
             if (!kvp.Value.IsActive || kvp.Key == excludeColumn) continue;
 
-            var columnName = kvp.Key;
-            var selected = kvp.Value.SelectedValues;
-            
-            if (selected.Count == 0)
-            {
-                // Nothing selected means show no rows for this column
-                filters.Add("1=0");
-                continue;
-            }
-
-            var conditions = new List<string>();
-            bool includeBlank = selected.Contains(BlankDisplayValue);
-
-            // Keys may be DuckDB text ("10.00000", "true"); Convert(col, 'System.String') yields .NET
-            // text ("10", "True"), so compare in the grid's form or nothing matches.
-            var nonBlankSelected = selected
-                .Where(v => v != BlankDisplayValue)
-                .Select(v => ToGridFilterText(v, columnName, kvp.Value))
-                .Distinct(StringComparer.Ordinal)
-                .ToList();
-            if (nonBlankSelected.Count > 0)
-            {
-                // Use IN (...) to produce a single condition instead of one OR per value
-                var inList = string.Join(", ", nonBlankSelected.Select(v => $"'{v.Replace("'", "''")}'")); 
-                var escapedCol = EscapeDataViewColumnName(columnName);
-                conditions.Add($"Convert({escapedCol}, 'System.String') IN ({inList})");
-            }
-
-            if (includeBlank)
-            {
-                var escapedCol = EscapeDataViewColumnName(columnName);
-                conditions.Add($"Convert({escapedCol}, 'System.String') = ''");
-                conditions.Add($"{escapedCol} IS NULL");
-            }
-
-            if (conditions.Count > 0)
-                filters.Add($"({string.Join(" OR ", conditions)})");
+            var condition = BuildColumnFilterCondition(kvp.Key, kvp.Value);
+            if (condition != null)
+                filters.Add(condition);
         }
-        
+
         // Add global search filter (OR condition across all data columns)
         var globalSearchText = GlobalSearchBox.Text?.Trim();
         if (!string.IsNullOrEmpty(globalSearchText) && _originalData != null)
@@ -4988,6 +4984,45 @@ public partial class MainWindow : Window
         }
         
         return filters.Count > 0 ? string.Join(" AND ", filters) : string.Empty;
+    }
+
+    /// <summary>The DataView RowFilter condition for one column's value filter; null when it has none.</summary>
+    private string? BuildColumnFilterCondition(string columnName, ColumnFilterState state)
+    {
+        var selected = state.SelectedValues;
+        if (selected.Count == 0)
+        {
+            // Nothing selected means show no rows for this column
+            return "1=0";
+        }
+
+        var conditions = new List<string>();
+        bool includeBlank = selected.Contains(BlankDisplayValue);
+        var escapedCol = EscapeDataViewColumnName(columnName);
+
+        // Keys may be DuckDB text ("10.00000", "true"); Convert(col, 'System.String') yields .NET
+        // text ("10", "True"), so compare in the grid's form or nothing matches.
+        var nonBlankSelected = selected
+            .Where(v => v != BlankDisplayValue)
+            .Select(v => ToGridFilterText(v, columnName, state))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (nonBlankSelected.Count > 0)
+        {
+            // Use IN (...) to produce a single condition instead of one OR per value
+            var inList = string.Join(", ", nonBlankSelected.Select(v => $"'{v.Replace("'", "''")}'"));
+            conditions.Add($"Convert({escapedCol}, 'System.String') IN ({inList})");
+        }
+
+        if (includeBlank)
+        {
+            // The value list folds whitespace-only text into (Blank) too, so match it here, or
+            // ticking (Blank) would leave those rows hidden.
+            conditions.Add($"TRIM(Convert({escapedCol}, 'System.String')) = ''");
+            conditions.Add($"{escapedCol} IS NULL");
+        }
+
+        return conditions.Count > 0 ? $"({string.Join(" OR ", conditions)})" : null;
     }
 
     private void ApplyRowFilter(string rowFilter)
@@ -5099,6 +5134,8 @@ public partial class MainWindow : Window
         {
             FilterBadge.Visibility = Visibility.Collapsed;
         }
+
+        UpdateFilterChips();
     }
 
     private void UpdateRowCount()
@@ -5439,6 +5476,8 @@ public partial class MainWindow : Window
                 .ToDictionary(k => k.Key, v => new HashSet<string>(v.Value.SelectedValues)),
             GlobalSearch = GlobalSearchBox.Text ?? string.Empty,
             Sort = _dataView.Sort ?? string.Empty,
+            HiddenColumns = [.. _hiddenColumns],
+            PinnedColumns = [.. _pinnedColumns],
             CreatedAtUtc = DateTime.UtcNow
         };
 
@@ -5527,6 +5566,7 @@ public partial class MainWindow : Window
         GlobalSearchBox.Text = savedView.GlobalSearch;
         GlobalSearchBox.TextChanged += OnGlobalSearchTextChanged;
 
+        ApplySavedColumnLayout(savedView.HiddenColumns, savedView.PinnedColumns);
         ApplyAllFilters();
         StatusText.Text = $"Applied saved view '{savedView.Name}'";
     }
@@ -6191,6 +6231,31 @@ public partial class MainWindow : Window
         await _markdownEditorWindow.LoadDraftStateAsync(state);
         _markdownEditorWindow.Show();
         StatusText.Text = "Opened Markdown Helper window.";
+    }
+
+    /// <summary>
+    /// Takes over a Markdown Helper window that was opened on its own (a markdown file launched
+    /// from the shell), so it behaves like a popped-out helper from here on and can dock back.
+    /// </summary>
+    internal void AdoptMarkdownWindow(MarkdownEditorWindow markdownWindow)
+    {
+        _markdownEditorWindow = markdownWindow;
+        markdownWindow.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_markdownEditorWindow, markdownWindow))
+                _markdownEditorWindow = null;
+        };
+        markdownWindow.DockBackRequested += OnMarkdownHelperDockBackRequested;
+        markdownWindow.AttachToMainWindow(_workspaceService);
+
+        // The helper has no Owner, so it stays open after this window closes. Hand it back to
+        // standalone mode then, or its "Dock back" button would dock into a closed window.
+        Closed += (_, _) =>
+        {
+            markdownWindow.DockBackRequested -= OnMarkdownHelperDockBackRequested;
+            if (markdownWindow.IsLoaded)
+                markdownWindow.DetachFromMainWindow();
+        };
     }
 
     private async void OnMarkdownHelperDockBackRequested(object? sender, EventArgs e)

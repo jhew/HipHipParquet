@@ -177,7 +177,7 @@ An opened file is editable. Double-click a cell or start typing. A pending-chang
 | --- | --- |
 | **Rows** | Delete, delete unselected, keep only selected, duplicate, insert blank above or below, delete duplicate rows |
 | **Cells** | Set to null, fill down, trim whitespace, replace in selection |
-| **Filters** | Filter to this value, exclude this value, show blank values — straight from the grid's right-click menu |
+| **Filters** | Filter to this value, exclude this value, show blank values — straight from the grid's right-click menu. Each active filter shows as a chip above the grid; ✕ removes it. |
 
 - **Ctrl+Z** undoes the last edit. **Ctrl+S** saves back to the original file, keeping each column's original type where the format supports it. A set of sharded Parquet files is saved as one combined file.
 - **Save As** and **Export As** write to a new file or a different format — open a CSV, save a Parquet.
@@ -193,6 +193,7 @@ Every change you make is recorded as a step in the session's recipe. Open it fro
 | --- | --- |
 | **Trim Whitespace**, **Replace in Selection** or **Set to Null** when the selection covers every row of each column, in a working set that holds the whole file (one loaded with no filters applied) | A rule, such as *Trim whitespace in customer_name*. Trim and Replace become rules only for text columns. |
 | **Delete Duplicate Rows** on a working set that holds the whole file | A rule: delete duplicates on the chosen columns, keeping the first |
+| **Keep** on a filter chip, which removes the loaded rows the filter hides | A rule, such as *Keep only rows where status is "open"* or *Remove rows where status is "closed"*. Values are compared as text, so on columns where DuckDB's text and the grid's can differ (dates, decimals) it may be listed as a hand edit instead. |
 | `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `CREATE`, `ALTER` and `DROP` run in the Query Hub | The statement, as you wrote it |
 | Anything done to picked cells or rows: a typed edit, Fill Down, deleting or inserting rows, or an action on part of a column | A hand edit. It's listed but not exported, because those rows won't be the same in another file. |
 
@@ -200,15 +201,21 @@ Every change you make is recorded as a step in the session's recipe. Open it fro
 
 ### Copy out in the format you need
 
-Copy a selection as plain text, with headers, as CSV, as TSV, as a Markdown table, or as JSON, with row-scoped and column-scoped variants of each. The most common formats have shortcuts (see below).
+Copy a selection as plain text, with headers, as CSV, as TSV, as a Markdown table, or as JSON, with row-scoped and column-scoped variants of each. **Ctrl+Shift+C** opens **Copy As**: tab-separated with headers, CSV, a Markdown table for Jira, GitHub or Slack, or a **SQL IN list** of the distinct selected values, `IN ('a', 'b', 'c')`, ready to paste into a `WHERE` clause.
+
+### See what's in a selection, and what's hard to see
+
+- **Selection stats**: select two or more cells and the status bar shows the count, distinct values, nulls and blanks, and for numbers the sum, average, min and max.
+- **Hidden values**: NULL shows as a gray *null*, empty text as a faint ∅, and whitespace-only text as dots (· for a space, → for a tab). Leading and trailing spaces show as orange dots around the value. In ZIP, postal, SKU, account and similar code columns, values that look like they lost a leading zero (2134 where the rest have 5 digits) are flagged. These are display markers only; the data is unchanged. Turn them off under **View › Show Hidden Values**.
 
 ### Explore and keep your place
 
 - **Global search** (Ctrl+F) filters across all columns as you type.
-- **Per-column filters** narrow to values, exclude values or isolate blanks. Clear them all from the status bar or the Edit menu.
-- **Go to Row** (Ctrl+G) jumps to a row number.
-- **Schema explorer** lists every column and its inferred type. Search by name or type, click to jump the grid there, or copy the whole schema.
-- **Named views** save a filter, search, sort and column-visibility combination to reapply in one click.
+- **Per-column filters** narrow to values, exclude values or isolate blanks. Each shows as a chip above the grid, so you can see what's on and remove one with ✕. Clear them all from the chips, the status bar or the Edit menu.
+- **Go To** (Ctrl+G) jumps to a column by fuzzy name (`cstnm` finds `customer_name`) or to a row by number.
+- **Wide files**: **☰ Columns** hides, shows and pins columns, and pinned columns stay on the left while you scroll. **⊘ Hide Empty** hides every empty or single-value column in one click. Any column but # can be hidden, also from its header menu, the right-click menu or the eye button in the Schema Explorer.
+- **Schema explorer** lists every column and its inferred type. Search by name or type, click to jump the grid there, show, hide or pin a column, or copy the whole schema.
+- **Named views** save a filter, search, sort and column layout (hidden and pinned columns) to reapply in one click.
 - **Workspace snapshots** capture pane sizes, visibility and the active file so you can restore them later.
 - **Zoom** the content area with Ctrl+=, Ctrl+− and Ctrl+0, or hold Ctrl and scroll the mouse wheel. Your zoom level is remembered.
 - **Themes**: Fluent light, dark, or follow the Windows setting.
@@ -235,10 +242,10 @@ It works only on Markdown documents. It doesn't read, check or change the data f
 | Ctrl+S | Save the data file |
 | Ctrl+Z | Undo last edit |
 | Ctrl+F | Focus global search |
-| Ctrl+G | Go to row |
+| Ctrl+G | Go to a column or row |
 | Ctrl+C | Copy selection |
 | Ctrl+Alt+C | Copy selection as CSV |
-| Ctrl+Shift+C | Copy selection as TSV |
+| Ctrl+Shift+C | Copy As: TSV with headers, CSV, Markdown or SQL IN list |
 | Del | Delete selected rows |
 | Ctrl+= / Ctrl++ | Zoom in |
 | Ctrl+− | Zoom out |

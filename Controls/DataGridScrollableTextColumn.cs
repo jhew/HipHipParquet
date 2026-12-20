@@ -28,16 +28,25 @@ public class DataGridScrollableTextColumn : DataGridBoundColumn
     /// </summary>
     public BindingBase? EditingBinding { get; init; }
 
+    /// <summary>
+    /// For a column of fixed-width digit codes, the usual digit count; shorter values are flagged
+    /// as possibly having lost leading zeros. See <see cref="Services.CellValueMarkers.FindExpectedDigitCount"/>.
+    /// </summary>
+    public int? ExpectedDigits { get; set; }
+
     protected override FrameworkElement GenerateElement(DataGridCell cell, object dataItem)
     {
-        var text = new TextBlock
+        // The binding carries the raw value; CellValueText formats it and marks NULL, empty and
+        // whitespace-only values, padding and lost leading zeros.
+        var text = new CellValueText
         {
             TextWrapping = TextWrapping.NoWrap,
-            VerticalAlignment = VerticalAlignment.Center
+            VerticalAlignment = VerticalAlignment.Center,
+            ExpectedDigits = this.ExpectedDigits
         };
 
         if (Binding != null)
-            BindingOperations.SetBinding(text, TextBlock.TextProperty, Binding);
+            BindingOperations.SetBinding(text, CellValueText.ValueProperty, Binding);
 
         return new ScrollViewer
         {

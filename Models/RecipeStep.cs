@@ -36,7 +36,7 @@ public class RecipeStep
     /// <summary>For <see cref="RecipeStepKind.Sql"/>: the statement as it was run.</summary>
     public string? Sql { get; set; }
 
-    /// <summary>For <see cref="RecipeStepKind.Rule"/>: "trim", "replace", "set_null" or "dedupe".</summary>
+    /// <summary>For <see cref="RecipeStepKind.Rule"/>: "trim", "replace", "set_null", "dedupe" or "filter".</summary>
     public string StepType { get; set; } = string.Empty;
 
     /// <summary>For <see cref="RecipeStepKind.Rule"/>: the columns the rule applies to.</summary>

@@ -61,6 +61,37 @@ public static class RecipeExporter
         Description = $"Delete duplicate rows on {string.Join(", ", columns)}, keeping the first"
     };
 
+    /// <summary>
+    /// A grid filter kept as a step: keep only the rows whose <paramref name="column"/> is one of
+    /// <paramref name="values"/>, or, with <paramref name="exclude"/>, remove those rows. Values are
+    /// compared as text, as the grid filter compares them; <paramref name="includeBlank"/> adds
+    /// NULL and empty text to the list.
+    /// </summary>
+    public static RecipeStep CreateFilterRule(string target, string column, IReadOnlyCollection<string> values, bool includeBlank, bool exclude)
+    {
+        var shown = values.Take(3).Select(value => $"\"{value}\"").ToList();
+        if (includeBlank)
+            shown.Add("blank");
+        var list = string.Join(" or ", shown) + (values.Count > 3 ? $" (and {values.Count - 3:N0} more)" : string.Empty);
+        return new RecipeStep
+        {
+            Kind = RecipeStepKind.Rule,
+            Origin = RecipeStepOrigin.Grid,
+            Target = target,
+            StepType = "filter",
+            Columns = [column],
+            Parameters = new()
+            {
+                ["mode"] = exclude ? "exclude" : "keep",
+                ["values"] = System.Text.Json.JsonSerializer.Serialize(values),
+                ["blank"] = includeBlank ? "true" : "false"
+            },
+            Description = exclude
+                ? $"Remove rows where {column} is {list}"
+                : $"Keep only rows where {column} is {list}"
+        };
+    }
+
     public static RecipeStep CreateManualStep(string target, string description) => new()
     {
         Kind = RecipeStepKind.Manual,
@@ -113,6 +144,22 @@ public static class RecipeExporter
                 // rowid follows load order, so "first" means the same row the grid kept, and a
                 // DELETE leaves the remaining rows in their order.
                 return $"DELETE FROM {table} WHERE rowid IN (SELECT rowid FROM (SELECT rowid, row_number() OVER (PARTITION BY {partition} ORDER BY rowid) AS n FROM {table}) WHERE n > 1)";
+            }
+            case "filter":
+            {
+                var column = Ident(step.Columns[0]);
+                var values = System.Text.Json.JsonSerializer.Deserialize<List<string>>(step.Parameters["values"]) ?? [];
+                var conditions = new List<string>();
+                if (values.Count > 0)
+                    conditions.Add($"CAST({column} AS VARCHAR) IN ({string.Join(", ", values.Select(Literal))})");
+                if (step.Parameters.TryGetValue("blank", out var blank) && blank == "true")
+                    // Same blank as the grid: NULL, empty or whitespace only.
+                    conditions.Add($"{column} IS NULL OR regexp_matches(CAST({column} AS VARCHAR), '^\\s*$')");
+                var match = conditions.Count == 0 ? "FALSE" : string.Join(" OR ", conditions);
+                // COALESCE: a NULL comparison would otherwise neither keep nor remove the row.
+                return step.Parameters.TryGetValue("mode", out var mode) && mode == "exclude"
+                    ? $"DELETE FROM {table} WHERE COALESCE({match}, FALSE)"
+                    : $"DELETE FROM {table} WHERE NOT COALESCE({match}, FALSE)";
             }
             default:
                 throw new NotSupportedException($"Unknown recipe rule '{step.StepType}'.");

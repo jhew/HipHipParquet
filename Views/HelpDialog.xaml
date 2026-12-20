@@ -134,7 +134,7 @@
                                 </Border>
                             </Border>
                             <Border Grid.Row="1" Grid.Column="1" Padding="8,0">
-                                <TextBlock Style="{StaticResource ShortcutDesc}" Text="Copy selection as TSV"/>
+                                <TextBlock Style="{StaticResource ShortcutDesc}" Text="Copy As: tab-separated with headers, CSV, Markdown table or SQL IN list"/>
                             </Border>
                             <Border Grid.Row="2" Grid.Column="0" Background="{DynamicResource Brush.RowAlt}" Padding="8,0">
                                 <Border Style="{StaticResource ShortcutBadge}" HorizontalAlignment="Left">
@@ -163,7 +163,7 @@
                                 </Border>
                             </Border>
                             <Border Grid.Row="0" Grid.Column="1" Background="{DynamicResource Brush.RowAlt}" Padding="8,0">
-                                <TextBlock Style="{StaticResource ShortcutDesc}" Text="Go to a specific row number"/>
+                                <TextBlock Style="{StaticResource ShortcutDesc}" Text="Go to a column by name (fuzzy) or a row by number"/>
                             </Border>
                             <Border Grid.Row="1" Grid.Column="0" Padding="8,0">
                                 <Border Style="{StaticResource ShortcutBadge}" HorizontalAlignment="Left">
@@ -267,15 +267,23 @@
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                 <Ellipse Width="6" Height="6" Fill="{DynamicResource Brush.Accent}" VerticalAlignment="Top" Margin="0,4,8,0"/>
-                                <TextBlock Style="{StaticResource TipText}" Text="Use Ctrl+F to jump to the Global Search box. Active filters are shown in the status bar with a one-click Clear All button."/>
+                                <TextBlock Style="{StaticResource TipText}" Text="Use Ctrl+F to jump to the Global Search box. Each active filter shows as a chip above the grid: click ✕ to remove it, or Keep to remove the rows it hides and add it to the recipe."/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                 <Ellipse Width="6" Height="6" Fill="{DynamicResource Brush.Accent}" VerticalAlignment="Top" Margin="0,4,8,0"/>
-                                <TextBlock Style="{StaticResource TipText}" Text="Press Ctrl+G or click the ▼ arrow on the # column header to jump directly to a specific row number."/>
+                                <TextBlock Style="{StaticResource TipText}" Text="Press Ctrl+G (or ↪ Go To) and type part of a column name to jump to it: &quot;cstnm&quot; finds customer_name. Type a number to jump to that row instead."/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                 <Ellipse Width="6" Height="6" Fill="{DynamicResource Brush.Accent}" VerticalAlignment="Top" Margin="0,4,8,0"/>
                                 <TextBlock Style="{StaticResource TipText}" Text="Click ⇄ Transpose above the grid (or View → Transpose Data Grid) to show each column as a row and each record as a column. Filters and search still apply; click again to flip back."/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                <Ellipse Width="6" Height="6" Fill="{DynamicResource Brush.Accent}" VerticalAlignment="Top" Margin="0,4,8,0"/>
+                                <TextBlock Style="{StaticResource TipText}" Text="Wide file? ☰ Columns hides, shows and pins columns, ⊘ Hide Empty hides every empty or single-value column at once, and the eye and pin buttons in the Schema Explorer do the same per column. Pinned columns stay on the left while you scroll."/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                <Ellipse Width="6" Height="6" Fill="{DynamicResource Brush.Accent}" VerticalAlignment="Top" Margin="0,4,8,0"/>
+                                <TextBlock Style="{StaticResource TipText}" Text="Cells show what's hard to see: a gray null for NULL, a faint ∅ for empty text, dots for spaces (· space, → tab), in orange when they lead or trail a value. ZIP and other code columns flag values that have lost leading zeros. Turn this off under View → Show Hidden Values."/>
                             </StackPanel>
                         </StackPanel>
 
@@ -287,7 +295,11 @@
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                 <Ellipse Width="6" Height="6" Fill="{DynamicResource Brush.Accent}" VerticalAlignment="Top" Margin="0,4,8,0"/>
-                                <TextBlock Style="{StaticResource TipText}" Text="Edit → Copy as CSV and Edit → Copy as TSV give explicit delimiter control over clipboard output."/>
+                                <TextBlock Style="{StaticResource TipText}" Text="Ctrl+Shift+C opens Copy As: tab-separated with headers, CSV, a Markdown table for Jira or Slack, or a SQL IN ('a', 'b', 'c') list of the distinct values, ready for a WHERE clause."/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                <Ellipse Width="6" Height="6" Fill="{DynamicResource Brush.Accent}" VerticalAlignment="Top" Margin="0,4,8,0"/>
+                                <TextBlock Style="{StaticResource TipText}" Text="Select two or more cells and the status bar shows their count, distinct values, nulls, and for numbers the sum, average, min and max."/>
                             </StackPanel>
                         </StackPanel>
 
