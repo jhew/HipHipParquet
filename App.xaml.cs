@@ -89,6 +89,15 @@ public partial class App : Application
             // control picks up the right brushes on first render.
             (Services.GetService(typeof(ThemeService)) as ThemeService)?.Initialize();
 
+            // A markdown file launched from the shell opens in the Markdown Helper on its own.
+            // Spinning up the full workspace just to read a document is wasted work; the helper
+            // has a button to open the main window when it is wanted.
+            if (e.Args.Length > 0 && TryGetStartupMarkdownPath(e.Args[0]) is { } markdownPath)
+            {
+                ShowStandaloneMarkdownHelper(markdownPath);
+                return;
+            }
+
             // Create the main window
             var mainWindow = new MainWindow();
             
@@ -119,6 +128,43 @@ public partial class App : Application
         {
             ShowErrorDialog($"Hip Hip Parquet could not start.\n\n{UserFacingError.Describe(ex)}", "Startup Error", MessageBoxImage.Error);
         }
+    }
+
+    private static string? TryGetStartupMarkdownPath(string arg)
+    {
+        if (arg.StartsWith("--", StringComparison.Ordinal))
+            return null;
+
+        try
+        {
+            var path = System.IO.Path.GetFullPath(arg);
+            return Views.MainWindow.IsMarkdownPath(path) && System.IO.File.Exists(path) ? path : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void ShowStandaloneMarkdownHelper(string filePath)
+    {
+        var markdownService = Services.GetService(typeof(MarkdownService)) as MarkdownService ?? new MarkdownService();
+        var markdownWindow = new MarkdownEditorWindow(markdownService, new WorkspaceService());
+        markdownWindow.ConfigureAsStandalone();
+        markdownWindow.OpenMainWindowRequested += (_, _) => OpenMainWindowFrom(markdownWindow);
+
+        // Queued until the window loads, so it lands after the persisted draft is restored.
+        _ = markdownWindow.OpenFileAsync(filePath);
+        markdownWindow.Show();
+    }
+
+    private void OpenMainWindowFrom(MarkdownEditorWindow markdownWindow)
+    {
+        var mainWindow = new MainWindow();
+        mainWindow.AdoptMarkdownWindow(markdownWindow);
+        MainWindow = mainWindow;
+        mainWindow.Show();
+        mainWindow.Activate();
     }
 
     private static void TryOpenLatestReport()

@@ -1652,7 +1652,7 @@ public partial class MainWindow : Window
             || Path.GetFileName(path).EndsWith(".snappy.parquet", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool IsMarkdownPath(string path)
+    internal static bool IsMarkdownPath(string path)
     {
         var ext = Path.GetExtension(path);
         return MarkdownExtensions.Contains(ext);
@@ -6191,6 +6191,31 @@ public partial class MainWindow : Window
         await _markdownEditorWindow.LoadDraftStateAsync(state);
         _markdownEditorWindow.Show();
         StatusText.Text = "Opened Markdown Helper window.";
+    }
+
+    /// <summary>
+    /// Takes over a Markdown Helper window that was opened on its own (a markdown file launched
+    /// from the shell), so it behaves like a popped-out helper from here on and can dock back.
+    /// </summary>
+    internal void AdoptMarkdownWindow(MarkdownEditorWindow markdownWindow)
+    {
+        _markdownEditorWindow = markdownWindow;
+        markdownWindow.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_markdownEditorWindow, markdownWindow))
+                _markdownEditorWindow = null;
+        };
+        markdownWindow.DockBackRequested += OnMarkdownHelperDockBackRequested;
+        markdownWindow.AttachToMainWindow(_workspaceService);
+
+        // The helper has no Owner, so it stays open after this window closes. Hand it back to
+        // standalone mode then, or its "Dock back" button would dock into a closed window.
+        Closed += (_, _) =>
+        {
+            markdownWindow.DockBackRequested -= OnMarkdownHelperDockBackRequested;
+            if (markdownWindow.IsLoaded)
+                markdownWindow.DetachFromMainWindow();
+        };
     }
 
     private async void OnMarkdownHelperDockBackRequested(object? sender, EventArgs e)

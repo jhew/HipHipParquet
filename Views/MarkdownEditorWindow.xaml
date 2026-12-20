@@ -45,7 +45,7 @@
                     <Button Style="{StaticResource MarkdownToolButton}" Click="OnOpenClick" Content="Open..."/>
                     <Button Style="{StaticResource MarkdownToolButton}" Click="OnSaveClick" Content="Save"/>
                     <Button Style="{StaticResource MarkdownToolButton}" Click="OnSaveAsClick" Content="Save As..."/>
-                    <Button Style="{StaticResource MarkdownToolButton}" Margin="0" Click="OnDockBackClick" Content="Dock back"
+                    <Button x:Name="DockBackButton" Style="{StaticResource MarkdownToolButton}" Margin="0" Click="OnDockBackClick" Content="Dock back"
                             ToolTip="Return the helper to the main workspace"/>
                 </StackPanel>
                 <StackPanel VerticalAlignment="Center">

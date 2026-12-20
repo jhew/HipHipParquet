@@ -12,7 +12,7 @@ namespace HipHipParquet.Views;
 public partial class MarkdownEditorWindow : Window
 {
     private readonly MarkdownService _markdownService;
-    private readonly WorkspaceService _workspaceService;
+    private WorkspaceService _workspaceService;
     private readonly System.Windows.Threading.DispatcherTimer _previewDebounceTimer;
     private readonly System.Windows.Threading.DispatcherTimer _persistDebounceTimer;
     private bool _suppressDocumentEvents;
@@ -24,6 +24,14 @@ public partial class MarkdownEditorWindow : Window
 
     public MarkdownEditorViewModel ViewModel { get; }
     public event EventHandler? DockBackRequested;
+
+    /// <summary>
+    /// Raised from the header button while the window runs without a main window (a markdown
+    /// file opened straight from the shell). The app creates the main window in response.
+    /// </summary>
+    public event EventHandler? OpenMainWindowRequested;
+
+    private bool _isStandalone;
 
     public MarkdownEditorWindow(MarkdownService markdownService, WorkspaceService workspaceService)
     {
@@ -164,7 +172,52 @@ public partial class MarkdownEditorWindow : Window
         => await SaveDocumentAsync(promptForPath: true);
 
     private void OnDockBackClick(object sender, RoutedEventArgs e)
-        => DockBackRequested?.Invoke(this, EventArgs.Empty);
+    {
+        if (_isStandalone)
+            OpenMainWindowRequested?.Invoke(this, EventArgs.Empty);
+        else
+            DockBackRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Sets the window up to run on its own, before the main window exists: it gets its own
+    /// taskbar button, centres on screen, and the header button opens the main window instead
+    /// of docking into one. Call before <see cref="Window.Show"/>.
+    /// </summary>
+    public void ConfigureAsStandalone()
+    {
+        ShowInTaskbar = true;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        DetachFromMainWindow();
+    }
+
+    /// <summary>
+    /// Called once a main window exists alongside a standalone helper: the header button goes
+    /// back to docking the helper into that window. The taskbar button stays, because the
+    /// window has no owner to be reached through.
+    /// </summary>
+    /// <param name="workspaceService">
+    /// The main window's service. Both windows save the same draft file, and two services
+    /// would each cache their own copy of it and overwrite each other's writes.
+    /// </param>
+    public void AttachToMainWindow(WorkspaceService workspaceService)
+    {
+        _workspaceService = workspaceService;
+        _isStandalone = false;
+        DockBackButton.Content = "Dock back";
+        DockBackButton.ToolTip = "Return the helper to the main workspace";
+    }
+
+    /// <summary>
+    /// Returns the header button to opening a main window, for when there is none to dock
+    /// into: before one is opened, or after the one this helper was attached to has closed.
+    /// </summary>
+    public void DetachFromMainWindow()
+    {
+        _isStandalone = true;
+        DockBackButton.Content = "Open Hip Hip Parquet";
+        DockBackButton.ToolTip = "Open the main Hip Hip Parquet window";
+    }
 
     private void OnCopyPathClick(object sender, RoutedEventArgs e)
     {
